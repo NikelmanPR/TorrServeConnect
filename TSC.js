@@ -4,10 +4,13 @@
     var FLAG = '__TSC_PLUGIN_V1_LOADED__';
     if (window[FLAG]) return;
 
-    var VERSION = '0.1-test';
+    var VERSION = '0.2-lampa-monitor';
     var BASE_URL = 'http://127.0.0.1:8090';
     var START_URI = 'torrserve://ru.yourok.torrserve/tsc/start';
     var STOP_URI = 'torrserve://ru.yourok.torrserve/tsc/stop';
+    var HEARTBEAT_URI = 'torrserve://ru.yourok.torrserve/tsc/heartbeat';
+    var HEARTBEAT_INTERVAL = 10000;
+    var heartbeatTimer = null;
     var COMPONENT = 'torrserve_tsc';
     var requestId = 730000;
     var pending = Object.create(null);
@@ -121,6 +124,23 @@
         }
     }
 
+    function sendHeartbeat() {
+        if (!window.AndroidJS || typeof AndroidJS.openBrowser !== 'function') return;
+
+        try {
+            AndroidJS.openBrowser(HEARTBEAT_URI);
+        } catch (error) {
+            log('Heartbeat error:', error);
+        }
+    }
+
+    function startHeartbeat() {
+        if (heartbeatTimer) return;
+        sendHeartbeat();
+        heartbeatTimer = setInterval(sendHeartbeat, HEARTBEAT_INTERVAL);
+        log('Lampa heartbeat started');
+    }
+
     function pollStarted(attempt) {
         attempt = attempt || 1;
         check(function (online, value) {
@@ -208,10 +228,12 @@
             check: function () { check(null, false); },
             start: start,
             stop: stop,
+            heartbeat: sendHeartbeat,
             baseUrl: BASE_URL
         };
 
         log('Initialized');
+        startHeartbeat();
         startupCheck();
     }
 
