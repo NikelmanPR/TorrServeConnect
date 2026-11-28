@@ -1,31 +1,28 @@
 (function () {
     'use strict';
 
-    var FLAG = '__TSC_PLUGIN_V6_LOADED__';
+    var FLAG = '__TSC_PLUGIN_V7_LOADED__';
     if (window[FLAG]) return;
 
-    var VERSION = '0.6-mutual-watchdog';
+    var VERSION = '0.7.1-foreground-watchdog';
     var BASE_URL = 'http://127.0.0.1:8090';
     var START_URI = 'torrserve://ru.yourok.torrserve/tsc/start';
     var STOP_URI = 'torrserve://ru.yourok.torrserve/tsc/stop';
     var HEARTBEAT_URI = 'torrserve://ru.yourok.torrserve/tsc/heartbeat';
-
     var HEARTBEAT_INTERVAL = 10000;
     var SERVER_POLL_INTERVAL = 10000;
-
     var COMPONENT = 'torrserve_tsc';
-    var requestId = 760000;
+    var requestId = 770000;
     var pending = Object.create(null);
-
     var httpBridgeInstalled = false;
     var startupStarted = false;
     var checkInFlight = false;
-
     var heartbeatTimer = null;
     var serverPollTimer = null;
+    var serverState = null;
 
-    var UNAVAILABLE_MESSAGE =
-        'TorrServer не доступен, выполняю повторный запуск...';
+    var STARTING_MESSAGE = 'Запускаю TorrServer...';
+    var UNAVAILABLE_MESSAGE = 'TorrServer не доступен, выполняю повторный запуск...';
 
     function log() {
         var args = Array.prototype.slice.call(arguments);
@@ -33,32 +30,19 @@
         console.log.apply(console, args);
     }
 
-    function showUnavailableMessage() {
-        if (window.Lampa && Lampa.Noty &&
-            typeof Lampa.Noty.show === 'function') {
-            try {
-                Lampa.Noty.show(UNAVAILABLE_MESSAGE);
+    function showMessage(message, backgroundColor) {
+        if (!window.Lampa || !Lampa.Noty || typeof Lampa.Noty.show !== 'function') return;
 
-                var notices = document.querySelectorAll('.noty');
-
-                if (notices && notices.length) {
-                    var notice = notices[notices.length - 1];
-
-                    notice.style.setProperty(
-                        'background-color',
-                        '#b71c1c',
-                        'important'
-                    );
-
-                    notice.style.setProperty(
-                        'color',
-                        '#ffffff',
-                        'important'
-                    );
-                }
-            } catch (error) {
-                log('Notification error:', error);
+        try {
+            Lampa.Noty.show(message);
+            var notices = document.querySelectorAll('.noty');
+            if (notices && notices.length) {
+                var notice = notices[notices.length - 1];
+                notice.style.setProperty('background-color', backgroundColor, 'important');
+                notice.style.setProperty('color', '#ffffff', 'important');
             }
+        } catch (error) {
+            log('Notification error:', error);
         }
     }
 
@@ -93,19 +77,14 @@
                         log('getResp error:', error);
                     }
 
-                    callback(
-                        String(result || ''),
-                        String(body)
-                    );
-
+                    callback(String(result || ''), String(body));
                     return;
                 }
 
                 return originalHttpCall.apply(this, arguments);
             };
 
-            httpBridgeInstalled =
-                android.httpCall !== originalHttpCall;
+            httpBridgeInstalled = android.httpCall !== originalHttpCall;
 
             if (httpBridgeInstalled) {
                 log('Native HTTP callback connected');
@@ -119,10 +98,7 @@
 
     function request(path, callback) {
         if (!installHttpBridge()) {
-            callback(
-                'error',
-                'AndroidJS/Lampa.Android HTTP bridge unavailable'
-            );
+            callback('error', 'AndroidJS/Lampa.Android HTTP bridge unavailable');
             return;
         }
 
@@ -137,23 +113,16 @@
             }), id);
         } catch (error) {
             delete pending[String(id)];
-
-            callback(
-                'error',
-                String(error && error.message || error)
-            );
+            callback('error', String(error && error.message || error));
         }
     }
 
     function isEchoSuccess(result, body) {
         var value = String(body || '').trim();
 
-        if (result !== 'complite' || !value) {
-            return false;
-        }
+        if (result !== 'complite' || !value) return false;
 
-        if (value.charAt(0) === '{' &&
-            value.indexOf('"message"') >= 0) {
+        if (value.charAt(0) === '{' && value.indexOf('"message"') >= 0) {
             return false;
         }
 
@@ -161,8 +130,7 @@
     }
 
     function openControl(uri) {
-        if (!window.AndroidJS ||
-            typeof AndroidJS.openBrowser !== 'function') {
+        if (!window.AndroidJS || typeof AndroidJS.openBrowser !== 'function') {
             log('AndroidJS.openBrowser is unavailable');
             return false;
         }
@@ -189,13 +157,25 @@
             checkInFlight = false;
 
             if (isEchoSuccess(result, body)) {
+                if (serverState !== true) {
+                    log('TorrServer is available');
+                }
+
+                serverState = true;
                 return;
             }
 
-            showUnavailableMessage();
+            if (serverState === null) {
+                showMessage(STARTING_MESSAGE, '#2e7d32');
+                log('Initial check: TorrServer is unavailable; starting');
+            } else if (serverState === true) {
+                showMessage(UNAVAILABLE_MESSAGE, '#b71c1c');
+                log('TorrServer became unavailable; requesting restart');
+            } else {
+                log('TorrServer is still unavailable; retrying start');
+            }
 
-            log('TorrServe echo check failed; requesting start');
-
+            serverState = false;
             openControl(START_URI);
         });
     }
@@ -236,9 +216,7 @@
     }
 
     function registerSettings() {
-        if (!window.Lampa || !Lampa.SettingsApi) {
-            return;
-        }
+        if (!window.Lampa || !Lampa.SettingsApi) return;
 
         try {
             Lampa.SettingsApi.addComponent({
@@ -256,12 +234,7 @@
                 },
                 field: {
                     name: 'TSC ' + VERSION,
-                    description:
-                        'Взаимный контроль: Lampa проверяет TorrServer ' +
-                        'каждые 10 секунд; TorrServer проверяет процесс ' +
-                        'Lampa каждые 30 секунд. При недоступности сервера ' +
-                        'показывается краткое сообщение и отправляется ' +
-                        'команда запуска.'
+                    description: 'Lampa запускает TorrServer при необходимости. Android-контроль отслеживает Lampa и плееры Just Player, MPV и VLC; после 30 секунд вне этих приложений TorrServer останавливается.'
                 }
             });
         } catch (error) {
@@ -279,15 +252,12 @@
         window.TSC = {
             version: VERSION,
             check: checkAndRecover,
-
             start: function () {
                 openControl(START_URI);
             },
-
             stop: function () {
                 openControl(STOP_URI);
             },
-
             heartbeat: sendHeartbeat,
             baseUrl: BASE_URL
         };
@@ -296,33 +266,23 @@
 
         startupCheck();
 
-        document.addEventListener(
-            'visibilitychange',
-            function () {
-                if (!document.hidden) {
-                    checkAndRecover();
-                }
+        document.addEventListener('visibilitychange', function () {
+            if (!document.hidden) {
+                checkAndRecover();
             }
-        );
+        });
 
-        window.addEventListener(
-            'focus',
-            checkAndRecover
-        );
+        window.addEventListener('focus', checkAndRecover);
     }
 
     if (window.appready) {
         init();
-    } else if (window.Lampa &&
-        Lampa.Listener &&
-        Lampa.Listener.follow) {
-
+    } else if (window.Lampa && Lampa.Listener && Lampa.Listener.follow) {
         Lampa.Listener.follow('app', function (event) {
             if (event && event.type === 'ready') {
                 init();
             }
         });
-
     } else {
         var attempts = 0;
 
