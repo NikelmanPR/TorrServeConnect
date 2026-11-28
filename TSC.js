@@ -1,10 +1,10 @@
 (function () {
     'use strict';
 
-    var FLAG = '__TSC_PLUGIN_V7_LOADED__';
+    var FLAG = '__TSC_PLUGIN_V8_LOADED__';
     if (window[FLAG]) return;
 
-    var VERSION = '0.7.1-foreground-watchdog';
+    var VERSION = '0.7.2-foreground-watchdog';
     var BASE_URL = 'http://127.0.0.1:8090';
     var START_URI = 'torrserve://ru.yourok.torrserve/tsc/start';
     var STOP_URI = 'torrserve://ru.yourok.torrserve/tsc/stop';
@@ -21,7 +21,7 @@
     var serverPollTimer = null;
     var serverState = null;
 
-    var STARTING_MESSAGE = 'Запускаю TorrServer...';
+    var STARTED_MESSAGE = 'TorrServer запущен!';
     var UNAVAILABLE_MESSAGE = 'TorrServer не доступен, выполняю повторный запуск...';
 
     function log() {
@@ -35,11 +35,23 @@
 
         try {
             Lampa.Noty.show(message);
+
             var notices = document.querySelectorAll('.noty');
+
             if (notices && notices.length) {
                 var notice = notices[notices.length - 1];
-                notice.style.setProperty('background-color', backgroundColor, 'important');
-                notice.style.setProperty('color', '#ffffff', 'important');
+
+                notice.style.setProperty(
+                    'background-color',
+                    backgroundColor,
+                    'important'
+                );
+
+                notice.style.setProperty(
+                    'color',
+                    '#ffffff',
+                    'important'
+                );
             }
         } catch (error) {
             log('Notification error:', error);
@@ -49,12 +61,14 @@
     function installHttpBridge() {
         if (httpBridgeInstalled) return true;
 
-        if (!window.AndroidJS ||
+        if (
+            !window.AndroidJS ||
             typeof AndroidJS.httpReq !== 'function' ||
             typeof AndroidJS.getResp !== 'function' ||
             !window.Lampa ||
             !Lampa.Android ||
-            typeof Lampa.Android.httpCall !== 'function') {
+            typeof Lampa.Android.httpCall !== 'function'
+        ) {
             return false;
         }
 
@@ -103,6 +117,7 @@
         }
 
         var id = ++requestId;
+
         pending[String(id)] = callback;
 
         try {
@@ -122,7 +137,10 @@
 
         if (result !== 'complite' || !value) return false;
 
-        if (value.charAt(0) === '{' && value.indexOf('"message"') >= 0) {
+        if (
+            value.charAt(0) === '{' &&
+            value.indexOf('"message"') >= 0
+        ) {
             return false;
         }
 
@@ -130,7 +148,10 @@
     }
 
     function openControl(uri) {
-        if (!window.AndroidJS || typeof AndroidJS.openBrowser !== 'function') {
+        if (
+            !window.AndroidJS ||
+            typeof AndroidJS.openBrowser !== 'function'
+        ) {
             log('AndroidJS.openBrowser is unavailable');
             return false;
         }
@@ -158,24 +179,25 @@
 
             if (isEchoSuccess(result, body)) {
                 if (serverState !== true) {
-                    log('TorrServer is available');
+                    showMessage(STARTED_MESSAGE, '#2e7d32');
+                    log('TorrServer connection established');
                 }
 
                 serverState = true;
                 return;
             }
 
-            if (serverState === null) {
-                showMessage(STARTING_MESSAGE, '#2e7d32');
-                log('Initial check: TorrServer is unavailable; starting');
-            } else if (serverState === true) {
+            if (serverState === true) {
                 showMessage(UNAVAILABLE_MESSAGE, '#b71c1c');
-                log('TorrServer became unavailable; requesting restart');
+                log('TorrServer connection lost; requesting restart');
+            } else if (serverState === null) {
+                log('Initial check: TorrServer is unavailable; requesting start');
             } else {
                 log('TorrServer is still unavailable; retrying start');
             }
 
             serverState = false;
+
             openControl(START_URI);
         });
     }
@@ -252,12 +274,15 @@
         window.TSC = {
             version: VERSION,
             check: checkAndRecover,
+
             start: function () {
                 openControl(START_URI);
             },
+
             stop: function () {
                 openControl(STOP_URI);
             },
+
             heartbeat: sendHeartbeat,
             baseUrl: BASE_URL
         };
@@ -277,7 +302,11 @@
 
     if (window.appready) {
         init();
-    } else if (window.Lampa && Lampa.Listener && Lampa.Listener.follow) {
+    } else if (
+        window.Lampa &&
+        Lampa.Listener &&
+        Lampa.Listener.follow
+    ) {
         Lampa.Listener.follow('app', function (event) {
             if (event && event.type === 'ready') {
                 init();
