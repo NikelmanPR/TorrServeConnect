@@ -1,29 +1,31 @@
 (function () {
     'use strict';
 
-    var FLAG = '__TSC_PLUGIN_V3_LOADED__';
+    var FLAG = '__TSC_PLUGIN_V6_LOADED__';
     if (window[FLAG]) return;
 
-    var VERSION = '0.3-lampa-watchdog';
+    var VERSION = '0.6-mutual-watchdog';
     var BASE_URL = 'http://127.0.0.1:8090';
     var START_URI = 'torrserve://ru.yourok.torrserve/tsc/start';
     var STOP_URI = 'torrserve://ru.yourok.torrserve/tsc/stop';
     var HEARTBEAT_URI = 'torrserve://ru.yourok.torrserve/tsc/heartbeat';
-    var EXIT_URI = 'torrserve://ru.yourok.torrserve/tsc/lampa_exit';
+
     var HEARTBEAT_INTERVAL = 10000;
     var SERVER_POLL_INTERVAL = 10000;
-    var RECOVERY_COOLDOWN = 20000;
-    var heartbeatTimer = null;
-    var serverPollTimer = null;
+
     var COMPONENT = 'torrserve_tsc';
-    var requestId = 740000;
+    var requestId = 760000;
     var pending = Object.create(null);
+
     var httpBridgeInstalled = false;
     var startupStarted = false;
     var checkInFlight = false;
-    var recoveryInFlight = false;
-    var lastRecoveryAttempt = 0;
-    var serverState = null;
+
+    var heartbeatTimer = null;
+    var serverPollTimer = null;
+
+    var UNAVAILABLE_MESSAGE =
+        'TorrServer не доступен, выполняю повторный запуск...';
 
     function log() {
         var args = Array.prototype.slice.call(arguments);
@@ -31,17 +33,43 @@
         console.log.apply(console, args);
     }
 
-    function notify(message) {
-        log(message);
-        if (window.Lampa && Lampa.Noty && typeof Lampa.Noty.show === 'function') {
-            Lampa.Noty.show(message);
+    function showUnavailableMessage() {
+        if (window.Lampa && Lampa.Noty &&
+            typeof Lampa.Noty.show === 'function') {
+            try {
+                Lampa.Noty.show(UNAVAILABLE_MESSAGE);
+
+                var notices = document.querySelectorAll('.noty');
+
+                if (notices && notices.length) {
+                    var notice = notices[notices.length - 1];
+
+                    notice.style.setProperty(
+                        'background-color',
+                        '#b71c1c',
+                        'important'
+                    );
+
+                    notice.style.setProperty(
+                        'color',
+                        '#ffffff',
+                        'important'
+                    );
+                }
+            } catch (error) {
+                log('Notification error:', error);
+            }
         }
     }
 
     function installHttpBridge() {
         if (httpBridgeInstalled) return true;
-        if (!window.AndroidJS || typeof AndroidJS.httpReq !== 'function' ||
-            typeof AndroidJS.getResp !== 'function' || !window.Lampa || !Lampa.Android ||
+
+        if (!window.AndroidJS ||
+            typeof AndroidJS.httpReq !== 'function' ||
+            typeof AndroidJS.getResp !== 'function' ||
+            !window.Lampa ||
+            !Lampa.Android ||
             typeof Lampa.Android.httpCall !== 'function') {
             return false;
         }
@@ -56,21 +84,32 @@
 
                 if (callback) {
                     delete pending[key];
+
                     var body = '';
+
                     try {
                         body = AndroidJS.getResp(key) || '';
                     } catch (error) {
                         log('getResp error:', error);
                     }
-                    callback(String(result || ''), String(body));
+
+                    callback(
+                        String(result || ''),
+                        String(body)
+                    );
+
                     return;
                 }
 
                 return originalHttpCall.apply(this, arguments);
             };
 
-            httpBridgeInstalled = android.httpCall !== originalHttpCall;
-            if (httpBridgeInstalled) log('Native HTTP callback connected');
+            httpBridgeInstalled =
+                android.httpCall !== originalHttpCall;
+
+            if (httpBridgeInstalled) {
+                log('Native HTTP callback connected');
+            }
         } catch (error) {
             log('Cannot install HTTP callback:', error);
         }
@@ -80,7 +119,10 @@
 
     function request(path, callback) {
         if (!installHttpBridge()) {
-            callback('error', 'AndroidJS/Lampa.Android HTTP bridge unavailable');
+            callback(
+                'error',
+                'AndroidJS/Lampa.Android HTTP bridge unavailable'
+            );
             return;
         }
 
@@ -95,163 +137,108 @@
             }), id);
         } catch (error) {
             delete pending[String(id)];
-            callback('error', String(error && error.message || error));
+
+            callback(
+                'error',
+                String(error && error.message || error)
+            );
         }
     }
 
-    function check(callback, silent) {
-        request('/echo', function (result, body) {
-            var value = String(body || '').trim();
-            var failed = result !== 'complite' || !value ||
-                (value.charAt(0) === '{' && value.indexOf('"message"') >= 0);
+    function isEchoSuccess(result, body) {
+        var value = String(body || '').trim();
 
-            if (failed) {
-                if (!silent) notify('TSC: TorrServe не отвечает');
-                if (callback) callback(false, value || result);
-                return;
-            }
+        if (result !== 'complite' || !value) {
+            return false;
+        }
 
-            if (!silent) notify('TSC: TorrServe работает — ' + value);
-            if (callback) callback(true, value);
-        });
+        if (value.charAt(0) === '{' &&
+            value.indexOf('"message"') >= 0) {
+            return false;
+        }
+
+        return true;
     }
 
-    function openControl(uri, callback) {
-        if (!window.AndroidJS || typeof AndroidJS.openBrowser !== 'function') {
-            notify('TSC: AndroidJS.openBrowser недоступен');
-            if (callback) callback(false);
-            return;
+    function openControl(uri) {
+        if (!window.AndroidJS ||
+            typeof AndroidJS.openBrowser !== 'function') {
+            log('AndroidJS.openBrowser is unavailable');
+            return false;
         }
 
         try {
             AndroidJS.openBrowser(uri);
-            if (callback) callback(true);
+            return true;
         } catch (error) {
-            log('Deep link error:', error);
-            notify('TSC: ошибка вызова команды TorrServe');
-            if (callback) callback(false);
+            log('Control deep link error:', error);
+            return false;
         }
     }
 
     function sendHeartbeat() {
-        if (!window.AndroidJS || typeof AndroidJS.openBrowser !== 'function') return;
-        try {
-            AndroidJS.openBrowser(HEARTBEAT_URI);
-        } catch (error) {
-            log('Heartbeat error:', error);
-        }
+        openControl(HEARTBEAT_URI);
+    }
+
+    function checkAndRecover() {
+        if (checkInFlight) return;
+
+        checkInFlight = true;
+
+        request('/echo', function (result, body) {
+            checkInFlight = false;
+
+            if (isEchoSuccess(result, body)) {
+                return;
+            }
+
+            showUnavailableMessage();
+
+            log('TorrServe echo check failed; requesting start');
+
+            openControl(START_URI);
+        });
     }
 
     function startHeartbeat() {
         if (heartbeatTimer) return;
+
         sendHeartbeat();
-        heartbeatTimer = setInterval(sendHeartbeat, HEARTBEAT_INTERVAL);
-        log('Lampa heartbeat started');
-    }
 
-    function pollStarted(attempt, wasRecovery) {
-        attempt = attempt || 1;
-        check(function (online, value) {
-            if (online) {
-                var wasDown = serverState === false;
-                serverState = true;
-                recoveryInFlight = false;
-                if (wasDown || wasRecovery) notify('TSC: TorrServe восстановлен — ' + value);
-                else notify('TSC: сервер запущен — ' + value);
-                return;
-            }
+        heartbeatTimer = setInterval(
+            sendHeartbeat,
+            HEARTBEAT_INTERVAL
+        );
 
-            if (attempt >= 10) {
-                recoveryInFlight = false;
-                notify('TSC: не удалось восстановить TorrServe. Проверьте приложение и журнал TSC');
-                return;
-            }
-
-            setTimeout(function () {
-                pollStarted(attempt + 1, wasRecovery);
-            }, 1000);
-        }, true);
-    }
-
-    function recoverServer() {
-        var now = Date.now();
-        if (recoveryInFlight || now - lastRecoveryAttempt < RECOVERY_COOLDOWN) return;
-
-        recoveryInFlight = true;
-        lastRecoveryAttempt = now;
-        notify('TSC: пытаюсь перезапустить TorrServe…');
-        openControl(START_URI, function (sent) {
-            if (!sent) {
-                recoveryInFlight = false;
-                notify('TSC: не удалось отправить команду запуска TorrServe');
-                return;
-            }
-            setTimeout(function () { pollStarted(1, true); }, 1200);
-        });
-    }
-
-    function monitorServer(initial) {
-        if (checkInFlight) return;
-        checkInFlight = true;
-
-        check(function (online, value) {
-            checkInFlight = false;
-
-            if (online) {
-                if (serverState === false) notify('TSC: TorrServe снова доступен — ' + value);
-                else if (serverState === null && initial) notify('TSC: TorrServe работает — ' + value);
-                serverState = true;
-                recoveryInFlight = false;
-                return;
-            }
-
-            if (serverState !== false) notify('TSC: TorrServe не отвечает');
-            serverState = false;
-            recoverServer();
-        }, true);
+        log('Lampa heartbeat started; interval=10s');
     }
 
     function startServerMonitor() {
         if (serverPollTimer) return;
-        monitorServer(true);
-        serverPollTimer = setInterval(function () {
-            monitorServer(false);
-        }, SERVER_POLL_INTERVAL);
-        log('TorrServe availability monitor started');
-    }
 
-    function start() {
-        serverState = false;
-        recoveryInFlight = false;
-        lastRecoveryAttempt = 0;
-        recoverServer();
-    }
+        checkAndRecover();
 
-    function stop() {
-        notify('TSC: отправляю команду остановки TorrServe');
-        openControl(STOP_URI, function (sent) {
-            if (!sent) return;
-            setTimeout(function () {
-                check(function (online, value) {
-                    if (online) notify('TSC: сервер пока отвечает — ' + value);
-                    else {
-                        serverState = false;
-                        notify('TSC: сервер остановлен');
-                    }
-                }, true);
-            }, 1500);
-        });
+        serverPollTimer = setInterval(
+            checkAndRecover,
+            SERVER_POLL_INTERVAL
+        );
+
+        log('TorrServe echo monitor started; interval=10s');
     }
 
     function startupCheck() {
         if (startupStarted) return;
+
         startupStarted = true;
-        notify('TSC: проверяю TorrServe…');
+
+        startHeartbeat();
         startServerMonitor();
     }
 
     function registerSettings() {
-        if (!window.Lampa || !Lampa.SettingsApi) return;
+        if (!window.Lampa || !Lampa.SettingsApi) {
+            return;
+        }
 
         try {
             Lampa.SettingsApi.addComponent({
@@ -262,10 +249,19 @@
 
             Lampa.SettingsApi.addParam({
                 component: COMPONENT,
-                param: { name: 'tsc_info', type: 'static', default: true },
+                param: {
+                    name: 'tsc_info',
+                    type: 'static',
+                    default: true
+                },
                 field: {
                     name: 'TSC ' + VERSION,
-                    description: 'Автопроверка TorrServe каждые 10 секунд, автоматическое восстановление и heartbeat. Команды: window.TSC.check(), start(), stop().'
+                    description:
+                        'Взаимный контроль: Lampa проверяет TorrServer ' +
+                        'каждые 10 секунд; TorrServer проверяет процесс ' +
+                        'Lampa каждые 30 секунд. При недоступности сервера ' +
+                        'показывается краткое сообщение и отправляется ' +
+                        'команда запуска.'
                 }
             });
         } catch (error) {
@@ -275,47 +271,64 @@
 
     function init() {
         if (window[FLAG]) return;
+
         window[FLAG] = true;
 
         registerSettings();
+
         window.TSC = {
             version: VERSION,
-            check: function () { check(null, false); },
-            start: start,
-            stop: stop,
+            check: checkAndRecover,
+
+            start: function () {
+                openControl(START_URI);
+            },
+
+            stop: function () {
+                openControl(STOP_URI);
+            },
+
             heartbeat: sendHeartbeat,
             baseUrl: BASE_URL
         };
 
         log('Initialized');
-        startHeartbeat();
+
         startupCheck();
 
-        document.addEventListener('visibilitychange', function () {
-            if (!document.hidden) monitorServer(false);
-        });
-        window.addEventListener('focus', function () { monitorServer(false); });
-        window.addEventListener('pagehide', function () {
-            try {
-                if (window.AndroidJS && typeof AndroidJS.openBrowser === 'function') {
-                    AndroidJS.openBrowser(EXIT_URI);
+        document.addEventListener(
+            'visibilitychange',
+            function () {
+                if (!document.hidden) {
+                    checkAndRecover();
                 }
-            } catch (error) {
-                log('Lampa exit signal error:', error);
             }
-        });
+        );
+
+        window.addEventListener(
+            'focus',
+            checkAndRecover
+        );
     }
 
     if (window.appready) {
         init();
-    } else if (window.Lampa && Lampa.Listener && Lampa.Listener.follow) {
+    } else if (window.Lampa &&
+        Lampa.Listener &&
+        Lampa.Listener.follow) {
+
         Lampa.Listener.follow('app', function (event) {
-            if (event && event.type === 'ready') init();
+            if (event && event.type === 'ready') {
+                init();
+            }
         });
+
     } else {
         var attempts = 0;
+
         var wait = setInterval(function () {
             attempts++;
+
             if (window.appready && window.Lampa) {
                 clearInterval(wait);
                 init();
