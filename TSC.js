@@ -1,28 +1,37 @@
 (function () {
     'use strict';
 
-    var FLAG = '__TSC_PLUGIN_V8_LOADED__';
+    var FLAG = '__TSC_PLUGIN_V9_LOADED__';
     if (window[FLAG]) return;
 
-    var VERSION = '0.7.2-foreground-watchdog';
+    var VERSION = '0.7.3-status-change-only';
     var BASE_URL = 'http://127.0.0.1:8090';
     var START_URI = 'torrserve://ru.yourok.torrserve/tsc/start';
     var STOP_URI = 'torrserve://ru.yourok.torrserve/tsc/stop';
     var HEARTBEAT_URI = 'torrserve://ru.yourok.torrserve/tsc/heartbeat';
+
     var HEARTBEAT_INTERVAL = 10000;
     var SERVER_POLL_INTERVAL = 10000;
     var COMPONENT = 'torrserve_tsc';
+
     var requestId = 770000;
     var pending = Object.create(null);
+
     var httpBridgeInstalled = false;
     var startupStarted = false;
     var checkInFlight = false;
+
     var heartbeatTimer = null;
     var serverPollTimer = null;
+
+    // null  — состояние ещё неизвестно
+    // false — сервер недоступен
+    // true  — сервер доступен
     var serverState = null;
 
     var STARTED_MESSAGE = 'TorrServer запущен!';
-    var UNAVAILABLE_MESSAGE = 'TorrServer не доступен, выполняю повторный запуск...';
+    var UNAVAILABLE_MESSAGE =
+        'TorrServer не доступен, выполняю повторный запуск...';
 
     function log() {
         var args = Array.prototype.slice.call(arguments);
@@ -31,7 +40,13 @@
     }
 
     function showMessage(message, backgroundColor) {
-        if (!window.Lampa || !Lampa.Noty || typeof Lampa.Noty.show !== 'function') return;
+        if (
+            !window.Lampa ||
+            !Lampa.Noty ||
+            typeof Lampa.Noty.show !== 'function'
+        ) {
+            return;
+        }
 
         try {
             Lampa.Noty.show(message);
@@ -91,14 +106,19 @@
                         log('getResp error:', error);
                     }
 
-                    callback(String(result || ''), String(body));
+                    callback(
+                        String(result || ''),
+                        String(body)
+                    );
+
                     return;
                 }
 
                 return originalHttpCall.apply(this, arguments);
             };
 
-            httpBridgeInstalled = android.httpCall !== originalHttpCall;
+            httpBridgeInstalled =
+                android.httpCall !== originalHttpCall;
 
             if (httpBridgeInstalled) {
                 log('Native HTTP callback connected');
@@ -112,7 +132,10 @@
 
     function request(path, callback) {
         if (!installHttpBridge()) {
-            callback('error', 'AndroidJS/Lampa.Android HTTP bridge unavailable');
+            callback(
+                'error',
+                'AndroidJS/Lampa.Android HTTP bridge unavailable'
+            );
             return;
         }
 
@@ -128,14 +151,20 @@
             }), id);
         } catch (error) {
             delete pending[String(id)];
-            callback('error', String(error && error.message || error));
+
+            callback(
+                'error',
+                String(error && error.message || error)
+            );
         }
     }
 
     function isEchoSuccess(result, body) {
         var value = String(body || '').trim();
 
-        if (result !== 'complite' || !value) return false;
+        if (result !== 'complite' || !value) {
+            return false;
+        }
 
         if (
             value.charAt(0) === '{' &&
@@ -169,6 +198,38 @@
         openControl(HEARTBEAT_URI);
     }
 
+    // Единственная функция изменения состояния сервера.
+    // Уведомление показывается только при реальном переходе состояния.
+    function setServerState(newState) {
+        if (serverState === newState) {
+            return;
+        }
+
+        var previousState = serverState;
+
+        serverState = newState;
+
+        if (newState === true) {
+            log('TorrServer connection established');
+
+            showMessage(
+                STARTED_MESSAGE,
+                '#2e7d32'
+            );
+
+            return;
+        }
+
+        if (newState === false && previousState === true) {
+            log('TorrServer connection lost');
+
+            showMessage(
+                UNAVAILABLE_MESSAGE,
+                '#b71c1c'
+            );
+        }
+    }
+
     function checkAndRecover() {
         if (checkInFlight) return;
 
@@ -178,25 +239,15 @@
             checkInFlight = false;
 
             if (isEchoSuccess(result, body)) {
-                if (serverState !== true) {
-                    showMessage(STARTED_MESSAGE, '#2e7d32');
-                    log('TorrServer connection established');
-                }
-
-                serverState = true;
+                setServerState(true);
                 return;
             }
 
-            if (serverState === true) {
-                showMessage(UNAVAILABLE_MESSAGE, '#b71c1c');
-                log('TorrServer connection lost; requesting restart');
-            } else if (serverState === null) {
-                log('Initial check: TorrServer is unavailable; requesting start');
-            } else {
-                log('TorrServer is still unavailable; retrying start');
-            }
+            setServerState(false);
 
-            serverState = false;
+            // Команду запуска повторяем при каждой неудачной проверке,
+            // но уведомление повторно не показываем.
+            log('TorrServer unavailable; requesting start');
 
             openControl(START_URI);
         });
@@ -225,7 +276,7 @@
             SERVER_POLL_INTERVAL
         );
 
-        log('TorrServe echo monitor started; interval=10s');
+        log('TorrServer monitor started; interval=10s');
     }
 
     function startupCheck() {
@@ -256,7 +307,10 @@
                 },
                 field: {
                     name: 'TSC ' + VERSION,
-                    description: 'Lampa запускает TorrServer при необходимости. Android-контроль отслеживает Lampa и плееры Just Player, MPV и VLC; после 30 секунд вне этих приложений TorrServer останавливается.'
+                    description:
+                        'Контроль состояния TorrServer. ' +
+                        'Уведомления выводятся только при изменении ' +
+                        'состояния соединения.'
                 }
             });
         } catch (error) {
@@ -284,6 +338,11 @@
             },
 
             heartbeat: sendHeartbeat,
+
+            getState: function () {
+                return serverState;
+            },
+
             baseUrl: BASE_URL
         };
 
@@ -291,13 +350,19 @@
 
         startupCheck();
 
-        document.addEventListener('visibilitychange', function () {
-            if (!document.hidden) {
-                checkAndRecover();
+        document.addEventListener(
+            'visibilitychange',
+            function () {
+                if (!document.hidden) {
+                    checkAndRecover();
+                }
             }
-        });
+        );
 
-        window.addEventListener('focus', checkAndRecover);
+        window.addEventListener(
+            'focus',
+            checkAndRecover
+        );
     }
 
     if (window.appready) {
