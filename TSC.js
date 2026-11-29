@@ -306,11 +306,9 @@
                     default: true
                 },
                 field: {
-                    name: 'TSC ' + VERSION,
+                    name: 'TorrServe Connect ' + VERSION + ' Статус:активен.',
                     description:
-                        'Контроль состояния TorrServer. ' +
-                        'Уведомления выводятся только при изменении ' +
-                        'состояния соединения.'
+                        'Автозапуск/остановка и контроль состояния TorrServe.'
                 }
             });
         } catch (error) {
