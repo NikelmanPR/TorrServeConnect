@@ -306,7 +306,7 @@
                     default: true
                 },
                 field: {
-                    name: 'TorrServe Connect ' + VERSION,
+                    name: 'TorrServe Connect ver ' + VERSION,
                     description:
                         'Автозапуск/остановка и контроль состояния TorrServe.'
                 }
