@@ -294,7 +294,7 @@
         try {
             Lampa.SettingsApi.addComponent({
                 component: COMPONENT,
-                name: 'TorrServe TSC',
+                name: 'TorrServe Connect',
                 icon: '<svg viewBox="0 0 24 24"><path d="M4 4h16v16H4z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 8h3v3H8zm5 0h3v3h-3zM8 13h3v3H8zm7 0h1v1h-1zm-2 2h2v2h-2z" fill="currentColor"/></svg>'
             });
 
@@ -306,7 +306,7 @@
                     default: true
                 },
                 field: {
-                    name: 'TorrServe Connect ' + VERSION + ' Статус:активен.',
+                    name: 'TorrServe Connect ' + VERSION,
                     description:
                         'Автозапуск/остановка и контроль состояния TorrServe.'
                 }
