@@ -4,11 +4,9 @@
     var FLAG = '__TSC_PLUGIN_V9_LOADED__';
     if (window[FLAG]) return;
 
-    var VERSION = '0.7.3-status-change-only';
+    var VERSION = '1.0.0';
     var BASE_URL = 'http://127.0.0.1:8090';
     var START_URI = 'torrserve://ru.yourok.torrserve/tsc/start';
-    var STOP_URI = 'torrserve://ru.yourok.torrserve/tsc/stop';
-    var HEARTBEAT_URI = 'torrserve://ru.yourok.torrserve/tsc/heartbeat';
 
     var HEARTBEAT_INTERVAL = 10000;
     var SERVER_POLL_INTERVAL = 10000;
@@ -33,11 +31,6 @@
     var UNAVAILABLE_MESSAGE =
         'TorrServer не доступен, выполняю повторный запуск...';
 
-    function log() {
-        var args = Array.prototype.slice.call(arguments);
-        args.unshift('[TSC ' + VERSION + ']');
-        console.log.apply(console, args);
-    }
 
     function showMessage(message, backgroundColor) {
         if (
@@ -69,7 +62,7 @@
                 );
             }
         } catch (error) {
-            log('Notification error:', error);
+
         }
     }
 
@@ -103,7 +96,7 @@
                     try {
                         body = AndroidJS.getResp(key) || '';
                     } catch (error) {
-                        log('getResp error:', error);
+
                     }
 
                     callback(
@@ -121,16 +114,16 @@
                 android.httpCall !== originalHttpCall;
 
             if (httpBridgeInstalled) {
-                log('Native HTTP callback connected');
+
             }
         } catch (error) {
-            log('Cannot install HTTP callback:', error);
+
         }
 
         return httpBridgeInstalled;
     }
 
-    function request(path, callback) {
+    function request(path, callback, base) {
         if (!installHttpBridge()) {
             callback(
                 'error',
@@ -141,16 +134,26 @@
 
         var id = ++requestId;
 
-        pending[String(id)] = callback;
+        var timer = setTimeout(function () {
+            if (pending[String(id)]) {
+                delete pending[String(id)];
+                callback('error', '');
+            }
+        }, 6500);
+        pending[String(id)] = function (result, body) {
+            clearTimeout(timer);
+            callback(result, body);
+        };
 
         try {
             AndroidJS.httpReq(JSON.stringify({
-                url: BASE_URL + path,
+                url: (base || BASE_URL) + path,
                 method: 'GET',
                 timeout: 5000
             }), id);
         } catch (error) {
             delete pending[String(id)];
+            clearTimeout(timer);
 
             callback(
                 'error',
@@ -181,7 +184,7 @@
             !window.AndroidJS ||
             typeof AndroidJS.openBrowser !== 'function'
         ) {
-            log('AndroidJS.openBrowser is unavailable');
+
             return false;
         }
 
@@ -189,68 +192,74 @@
             AndroidJS.openBrowser(uri);
             return true;
         } catch (error) {
-            log('Control deep link error:', error);
+
             return false;
         }
     }
 
-    function sendHeartbeat() {
-        openControl(HEARTBEAT_URI);
+    var CONTROL = 'http://127.0.0.1:17866';
+    var identified = false;
+    var bootAttempted = false;
+    var missing = false;
+
+    function control(path, callback) {
+        request(path, callback || function () {}, CONTROL);
     }
 
-    // Единственная функция изменения состояния сервера.
-    // Уведомление показывается только при реальном переходе состояния.
-    function setServerState(newState) {
-        if (serverState === newState) {
-            return;
-        }
+    function sendHeartbeat() {
+        if (!document.hidden && identified) control('/heartbeat');
+    }
 
-        var previousState = serverState;
-
-        serverState = newState;
-
-        if (newState === true) {
-            log('TorrServer connection established');
-
-            showMessage(
-                STARTED_MESSAGE,
-                '#2e7d32'
-            );
-
-            return;
-        }
-
-        if (newState === false && previousState === true) {
-            log('TorrServer connection lost');
-
-            showMessage(
-                UNAVAILABLE_MESSAGE,
-                '#b71c1c'
-            );
-        }
+    function setServerState(next) {
+        if (serverState === next) return;
+        var previous = serverState;
+        serverState = next;
+        if (next === true) showMessage(STARTED_MESSAGE, '#2e7d32');
+        else if (previous === true) showMessage(UNAVAILABLE_MESSAGE, '#b71c1c');
     }
 
     function checkAndRecover() {
-        if (checkInFlight) return;
-
+        if (checkInFlight || document.hidden) return;
         checkInFlight = true;
-
-        request('/echo', function (result, body) {
-            checkInFlight = false;
-
-            if (isEchoSuccess(result, body)) {
-                setServerState(true);
+        control('/identity', function (result, body) {
+            if (result !== 'complite' || body.trim() !== 'TSConnect/1.0.0') {
+                identified = false;
+                checkInFlight = false;
+                if (!bootAttempted) {
+                    bootAttempted = true;
+                    openControl(START_URI);
+                    setTimeout(checkAndRecover, 2500);
+                } else if (!missing) {
+                    missing = true;
+                    if (serverState === true) setServerState(false);
+                    showMessage('TSConnect не установлен', '#b71c1c');
+                }
                 return;
             }
-
-            setServerState(false);
-
-            // Команду запуска повторяем при каждой неудачной проверке,
-            // но уведомление повторно не показываем.
-            log('TorrServer unavailable; requesting start');
-
-            openControl(START_URI);
+            identified = true;
+            missing = false;
+            bootAttempted = false;
+            sendHeartbeat();
+            request('/echo', function (status, echo) {
+                checkInFlight = false;
+                if (isEchoSuccess(status, echo)) setServerState(true);
+                else {
+                    setServerState(false);
+                    openControl(START_URI);
+                }
+            });
         });
+    }
+
+    function installPlayerHook() {
+        var android = Lampa.Android;
+        if (!android || typeof android.openPlayer !== 'function') return;
+        var original = android.openPlayer;
+        android.openPlayer = function () {
+            var self = this, args = arguments;
+            if (!identified) return original.apply(self, args);
+            control('/player/begin', function () { original.apply(self, args); });
+        };
     }
 
     function startHeartbeat() {
@@ -263,7 +272,6 @@
             HEARTBEAT_INTERVAL
         );
 
-        log('Lampa heartbeat started; interval=10s');
     }
 
     function startServerMonitor() {
@@ -276,7 +284,6 @@
             SERVER_POLL_INTERVAL
         );
 
-        log('TorrServer monitor started; interval=10s');
     }
 
     function startupCheck() {
@@ -312,7 +319,7 @@
                 }
             });
         } catch (error) {
-            log('Settings registration error:', error);
+
         }
     }
 
@@ -323,28 +330,7 @@
 
         registerSettings();
 
-        window.TSC = {
-            version: VERSION,
-            check: checkAndRecover,
-
-            start: function () {
-                openControl(START_URI);
-            },
-
-            stop: function () {
-                openControl(STOP_URI);
-            },
-
-            heartbeat: sendHeartbeat,
-
-            getState: function () {
-                return serverState;
-            },
-
-            baseUrl: BASE_URL
-        };
-
-        log('Initialized');
+        installPlayerHook();
 
         startupCheck();
 
@@ -386,7 +372,7 @@
                 init();
             } else if (attempts >= 40) {
                 clearInterval(wait);
-                log('Lampa API not detected');
+
             }
         }, 250);
     }
