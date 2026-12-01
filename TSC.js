@@ -1,10 +1,10 @@
 (function () {
     'use strict';
 
-    var FLAG = '__TSC_PLUGIN_V9_LOADED__';
+    var FLAG = '__TSC_PLUGIN_V10_LOADED__';
     if (window[FLAG]) return;
 
-    var VERSION = '1.0.2';
+    var VERSION = '1.0.4';
     var BASE_URL = 'http://127.0.0.1:8090';
     var START_URI = 'torrserve://ru.yourok.torrserve/tsc/start';
 
@@ -22,15 +22,11 @@
     var heartbeatTimer = null;
     var serverPollTimer = null;
 
-    // null  — состояние ещё неизвестно
-    // false — сервер недоступен
-    // true  — сервер доступен
     var serverState = null;
 
     var STARTED_MESSAGE = 'TorrServer запущен!';
     var UNAVAILABLE_MESSAGE =
         'TorrServer не доступен, выполняю повторный запуск...';
-
 
     function showMessage(message, backgroundColor) {
         if (
@@ -61,9 +57,7 @@
                     'important'
                 );
             }
-        } catch (error) {
-
-        }
+        } catch (error) {}
     }
 
     function installHttpBridge() {
@@ -95,9 +89,7 @@
 
                     try {
                         body = AndroidJS.getResp(key) || '';
-                    } catch (error) {
-
-                    }
+                    } catch (error) {}
 
                     callback(
                         String(result || ''),
@@ -113,12 +105,7 @@
             httpBridgeInstalled =
                 android.httpCall !== originalHttpCall;
 
-            if (httpBridgeInstalled) {
-
-            }
-        } catch (error) {
-
-        }
+        } catch (error) {}
 
         return httpBridgeInstalled;
     }
@@ -140,6 +127,7 @@
                 callback('error', '');
             }
         }, 6500);
+
         pending[String(id)] = function (result, body) {
             clearTimeout(timer);
             callback(result, body);
@@ -151,6 +139,7 @@
                 method: 'GET',
                 timeout: 5000
             }), id);
+
         } catch (error) {
             delete pending[String(id)];
             clearTimeout(timer);
@@ -184,7 +173,6 @@
             !window.AndroidJS ||
             typeof AndroidJS.openBrowser !== 'function'
         ) {
-
             return false;
         }
 
@@ -192,7 +180,6 @@
             AndroidJS.openBrowser(uri);
             return true;
         } catch (error) {
-
             return false;
         }
     }
@@ -207,43 +194,70 @@
     }
 
     function sendHeartbeat() {
-        if (!document.hidden && identified) control('/heartbeat');
+        if (!document.hidden && identified) {
+            control('/heartbeat');
+        }
     }
 
     function setServerState(next) {
         if (serverState === next) return;
+
         var previous = serverState;
         serverState = next;
-        if (next === true) showMessage(STARTED_MESSAGE, '#2e7d32');
-        else if (previous === true) showMessage(UNAVAILABLE_MESSAGE, '#b71c1c');
+
+        if (next === true) {
+            showMessage(STARTED_MESSAGE, '#2e7d32');
+        } else if (previous === true) {
+            showMessage(UNAVAILABLE_MESSAGE, '#b71c1c');
+        }
     }
 
     function checkAndRecover() {
         if (checkInFlight || document.hidden) return;
+
         checkInFlight = true;
+
         control('/identity', function (result, body) {
-            if (result !== 'complite' || body.trim() !== 'TSConnect/1.0.2') {
+            if (
+                result !== 'complite' ||
+                body.trim() !== 'TSConnect/1.0.4'
+            ) {
                 identified = false;
                 checkInFlight = false;
+
                 if (!bootAttempted) {
                     bootAttempted = true;
                     openControl(START_URI);
                     setTimeout(checkAndRecover, 2500);
+
                 } else if (!missing) {
                     missing = true;
-                    if (serverState === true) setServerState(false);
-                    showMessage('TSConnect не установлен', '#b71c1c');
+
+                    if (serverState === true) {
+                        setServerState(false);
+                    }
+
+                    showMessage(
+                        'TSConnect не установлен',
+                        '#b71c1c'
+                    );
                 }
+
                 return;
             }
+
             identified = true;
             missing = false;
             bootAttempted = false;
+
             sendHeartbeat();
+
             request('/echo', function (status, echo) {
                 checkInFlight = false;
-                if (isEchoSuccess(status, echo)) setServerState(true);
-                else {
+
+                if (isEchoSuccess(status, echo)) {
+                    setServerState(true);
+                } else {
                     setServerState(false);
                     openControl(START_URI);
                 }
@@ -253,12 +267,24 @@
 
     function installPlayerHook() {
         var android = Lampa.Android;
-        if (!android || typeof android.openPlayer !== 'function') return;
+
+        if (!android || typeof android.openPlayer !== 'function') {
+            return;
+        }
+
         var original = android.openPlayer;
+
         android.openPlayer = function () {
-            var self = this, args = arguments;
-            if (!identified) return original.apply(self, args);
-            control('/player/begin', function () { original.apply(self, args); });
+            var self = this;
+            var args = arguments;
+
+            if (!identified) {
+                return original.apply(self, args);
+            }
+
+            control('/player/begin', function () {
+                original.apply(self, args);
+            });
         };
     }
 
@@ -271,7 +297,6 @@
             sendHeartbeat,
             HEARTBEAT_INTERVAL
         );
-
     }
 
     function startServerMonitor() {
@@ -283,7 +308,6 @@
             checkAndRecover,
             SERVER_POLL_INTERVAL
         );
-
     }
 
     function startupCheck() {
@@ -315,12 +339,11 @@
                 field: {
                     name: 'TorrServe Connect ver ' + VERSION,
                     description:
-                        'Автозапуск/остановка и контроль состояния TorrServe.'
+                        'Автозапуск/остановка и контроль состояния TorrServer.'
                 }
             });
-        } catch (error) {
 
-        }
+        } catch (error) {}
     }
 
     function init() {
@@ -329,9 +352,7 @@
         window[FLAG] = true;
 
         registerSettings();
-
         installPlayerHook();
-
         startupCheck();
 
         document.addEventListener(
@@ -351,6 +372,7 @@
 
     if (window.appready) {
         init();
+
     } else if (
         window.Lampa &&
         Lampa.Listener &&
@@ -361,6 +383,7 @@
                 init();
             }
         });
+
     } else {
         var attempts = 0;
 
@@ -370,9 +393,9 @@
             if (window.appready && window.Lampa) {
                 clearInterval(wait);
                 init();
+
             } else if (attempts >= 40) {
                 clearInterval(wait);
-
             }
         }, 250);
     }
