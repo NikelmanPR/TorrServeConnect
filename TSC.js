@@ -1,7 +1,7 @@
 (function () {
     'use strict';
 
-    var VERSION = '1.1.0';
+    var VERSION = '1.1.1';
     var FLAG = '__TSC_UNIVERSAL_LOADED__';
     var ID = 'ru.yourok.torrserve';
     var CONTROL = 'http://127.0.0.1:17866';
@@ -11,6 +11,7 @@
     var pending = Object.create(null), seq = 770000;
     var bridge = false, identified = false, busy = false;
     var attempted = false, missing = false, state = null;
+    var known = false, lastStart = 0;
 
     function notice(text, color) {
         try {
@@ -96,6 +97,10 @@
     }
 
     function start() {
+        if (Date.now() - lastStart < 10000) return;
+
+        lastStart = Date.now();
+
         try {
             AndroidJS.openBrowser(START);
         } catch (_) {}
@@ -120,32 +125,15 @@
         busy = true;
 
         control('/identity', function (status, body) {
-            if (status !== 'complite' || !compatible(body)) {
-                identified = false;
-                busy = false;
+            identified = status === 'complite' && compatible(body);
 
-                if (!attempted) {
-                    attempted = true;
-                    start();
-                    setTimeout(check, 2500);
-                } else if (!missing) {
-                    missing = true;
-                    state = false;
+            if (identified) {
+                known = true;
+                attempted = false;
+                missing = false;
 
-                    notice(
-                        'TSConnect не установлен или недоступен',
-                        '#b71c1c'
-                    );
-                }
-
-                return;
+                heartbeat();
             }
-
-            identified = true;
-            attempted = false;
-            missing = false;
-
-            heartbeat();
 
             request(SERVER, '/echo', function (result, echo) {
                 busy = false;
@@ -155,23 +143,43 @@
                     !(echo.trim().charAt(0) === '{' &&
                       echo.indexOf('"message"') >= 0);
 
-                if (ok && state !== true) {
-                    notice(
-                        'TorrServer запущен!',
-                        '#2e7d32'
-                    );
+                if (identified && ok) {
+                    if (state !== true) {
+                        notice(
+                            'TorrServer запущен!',
+                            '#2e7d32'
+                        );
+                    }
+
+                    state = true;
+                    return;
                 }
 
-                if (!ok && state === true) {
+                if (known) {
+                    if (state !== false) {
+                        notice(
+                            'TorrServer не доступен, выполняю повторный запуск...',
+                            '#b71c1c'
+                        );
+                    }
+
+                    state = false;
+                    start();
+
+                } else if (!attempted) {
+                    attempted = true;
+                    start();
+
+                    setTimeout(check, 2500);
+
+                } else if (!missing) {
+                    missing = true;
+
                     notice(
-                        'TorrServer не доступен, выполняю повторный запуск...',
+                        'TSConnect не установлен или недоступен',
                         '#b71c1c'
                     );
                 }
-
-                state = ok;
-
-                if (!ok) start();
             });
         });
     }
@@ -238,10 +246,15 @@
 
     if (window.appready && window.Lampa) {
         init();
-    } else if (window.Lampa && Lampa.Listener && Lampa.Listener.follow) {
+
+    } else if (window.Lampa &&
+               Lampa.Listener &&
+               Lampa.Listener.follow) {
+
         Lampa.Listener.follow('app', function (e) {
             if (e && e.type === 'ready') init();
         });
+
     } else {
         var attempts = 0;
 
@@ -249,6 +262,7 @@
             if (window.appready && window.Lampa) {
                 clearInterval(timer);
                 init();
+
             } else if (++attempts >= 40) {
                 clearInterval(timer);
             }
