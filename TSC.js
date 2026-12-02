@@ -1,10 +1,13 @@
 (function () {
     'use strict';
+
+    var VERSION = '1.1.0';
     var FLAG = '__TSC_UNIVERSAL_LOADED__';
     var ID = 'ru.yourok.torrserve';
     var CONTROL = 'http://127.0.0.1:17866';
     var SERVER = 'http://127.0.0.1:8090';
     var START = 'torrserve://' + ID + '/tsc/start';
+
     var pending = Object.create(null), seq = 770000;
     var bridge = false, identified = false, busy = false;
     var attempted = false, missing = false, state = null;
@@ -12,44 +15,69 @@
     function notice(text, color) {
         try {
             Lampa.Noty.show(text);
+
             var nodes = document.querySelectorAll('.noty');
+
             if (nodes.length) {
-                nodes[nodes.length - 1].style.setProperty('background-color', color, 'important');
-                nodes[nodes.length - 1].style.setProperty('color', '#fff', 'important');
+                nodes[nodes.length - 1].style.setProperty(
+                    'background-color', color, 'important'
+                );
+                nodes[nodes.length - 1].style.setProperty(
+                    'color', '#fff', 'important'
+                );
             }
         } catch (_) {}
     }
 
     function installBridge() {
         if (bridge) return true;
-        if (!window.AndroidJS || !AndroidJS.httpReq || !AndroidJS.getResp ||
-            !Lampa.Android || !Lampa.Android.httpCall) return false;
+
+        if (!window.AndroidJS ||
+            !AndroidJS.httpReq ||
+            !AndroidJS.getResp ||
+            !Lampa.Android ||
+            !Lampa.Android.httpCall) return false;
+
         var original = Lampa.Android.httpCall;
+
         Lampa.Android.httpCall = function (id, result) {
             var cb = pending[String(id)];
+
             if (!cb) return original.apply(this, arguments);
+
             delete pending[String(id)];
+
             var body = '';
-            try { body = AndroidJS.getResp(String(id)) || ''; } catch (_) {}
+
+            try {
+                body = AndroidJS.getResp(String(id)) || '';
+            } catch (_) {}
+
             cb(String(result || ''), String(body));
         };
+
         bridge = true;
+
         return true;
     }
 
     function request(base, path, callback) {
         if (!installBridge()) return callback('error', '');
+
         var id = ++seq;
+
         var timer = setTimeout(function () {
             if (pending[id]) {
                 delete pending[id];
                 callback('error', '');
             }
         }, 6500);
+
         pending[id] = function (status, body) {
             clearTimeout(timer);
             callback(status, body);
         };
+
         try {
             AndroidJS.httpReq(JSON.stringify({
                 url: base + path,
@@ -68,21 +96,27 @@
     }
 
     function start() {
-        try { AndroidJS.openBrowser(START); } catch (_) {}
+        try {
+            AndroidJS.openBrowser(START);
+        } catch (_) {}
     }
 
     function compatible(body) {
         body = body.trim();
+
         return body === 'TSConnect/' + ID + ';protocol=1' ||
             /^TSConnect\/1\.0\.[0-4]$/.test(body);
     }
 
     function heartbeat() {
-        if (identified && !document.hidden) control('/heartbeat');
+        if (identified && !document.hidden) {
+            control('/heartbeat');
+        }
     }
 
     function check() {
         if (busy || document.hidden) return;
+
         busy = true;
 
         control('/identity', function (status, body) {
@@ -97,7 +131,11 @@
                 } else if (!missing) {
                     missing = true;
                     state = false;
-                    notice('TSConnect не установлен или недоступен', '#b71c1c');
+
+                    notice(
+                        'TSConnect не установлен или недоступен',
+                        '#b71c1c'
+                    );
                 }
 
                 return;
@@ -112,14 +150,24 @@
             request(SERVER, '/echo', function (result, echo) {
                 busy = false;
 
-                var ok = result === 'complite' && !!echo.trim() &&
-                    !(echo.trim().charAt(0) === '{' && echo.indexOf('"message"') >= 0);
+                var ok = result === 'complite' &&
+                    !!echo.trim() &&
+                    !(echo.trim().charAt(0) === '{' &&
+                      echo.indexOf('"message"') >= 0);
 
-                if (ok && state !== true)
-                    notice('TorrServer запущен!', '#2e7d32');
+                if (ok && state !== true) {
+                    notice(
+                        'TorrServer запущен!',
+                        '#2e7d32'
+                    );
+                }
 
-                if (!ok && state === true)
-                    notice('TorrServer не доступен, выполняю повторный запуск...', '#b71c1c');
+                if (!ok && state === true) {
+                    notice(
+                        'TorrServer не доступен, выполняю повторный запуск...',
+                        '#b71c1c'
+                    );
+                }
 
                 state = ok;
 
@@ -130,6 +178,7 @@
 
     function init() {
         if (window[FLAG]) return;
+
         window[FLAG] = true;
 
         var android = Lampa.Android;
@@ -138,9 +187,12 @@
             var original = android.openPlayer;
 
             android.openPlayer = function () {
-                var self = this, args = arguments;
+                var self = this;
+                var args = arguments;
 
-                if (!identified) return original.apply(self, args);
+                if (!identified) {
+                    return original.apply(self, args);
+                }
 
                 control('/player/begin', function () {
                     original.apply(self, args);
@@ -163,7 +215,7 @@
                     default: true
                 },
                 field: {
-                    name: 'TSConnect',
+                    name: 'TSConnect ' + VERSION,
                     description: 'Автозапуск/остановка и контроль состояния TorrServe.'
                 }
             });
