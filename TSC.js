@@ -1,13 +1,11 @@
 (function () {
     'use strict';
-
-    var VERSION = '1.1.1';
+    var VERSION = '1.1.2';
     var FLAG = '__TSC_UNIVERSAL_LOADED__';
     var ID = 'ru.yourok.torrserve';
     var CONTROL = 'http://127.0.0.1:17866';
     var SERVER = 'http://127.0.0.1:8090';
     var START = 'torrserve://' + ID + '/tsc/start';
-
     var pending = Object.create(null), seq = 770000;
     var bridge = false, identified = false, busy = false;
     var attempted = false, missing = false, state = null;
@@ -16,74 +14,47 @@
     function notice(text, color) {
         try {
             Lampa.Noty.show(text);
-
             var nodes = document.querySelectorAll('.noty');
-
             if (nodes.length) {
-                nodes[nodes.length - 1].style.setProperty(
-                    'background-color', color, 'important'
-                );
-                nodes[nodes.length - 1].style.setProperty(
-                    'color', '#fff', 'important'
-                );
+                nodes[nodes.length - 1].style.setProperty('background-color', color, 'important');
+                nodes[nodes.length - 1].style.setProperty('color', '#fff', 'important');
             }
         } catch (_) {}
     }
 
     function installBridge() {
         if (bridge) return true;
-
-        if (!window.AndroidJS ||
-            !AndroidJS.httpReq ||
-            !AndroidJS.getResp ||
-            !Lampa.Android ||
-            !Lampa.Android.httpCall) return false;
-
+        if (!window.AndroidJS || !AndroidJS.httpReq || !AndroidJS.getResp ||
+            !Lampa.Android || !Lampa.Android.httpCall) return false;
         var original = Lampa.Android.httpCall;
-
         Lampa.Android.httpCall = function (id, result) {
             var cb = pending[String(id)];
-
             if (!cb) return original.apply(this, arguments);
-
             delete pending[String(id)];
-
             var body = '';
-
-            try {
-                body = AndroidJS.getResp(String(id)) || '';
-            } catch (_) {}
-
+            try { body = AndroidJS.getResp(String(id)) || ''; } catch (_) {}
             cb(String(result || ''), String(body));
         };
-
         bridge = true;
-
         return true;
     }
 
     function request(base, path, callback) {
         if (!installBridge()) return callback('error', '');
-
         var id = ++seq;
-
         var timer = setTimeout(function () {
             if (pending[id]) {
                 delete pending[id];
                 callback('error', '');
             }
         }, 6500);
-
         pending[id] = function (status, body) {
             clearTimeout(timer);
             callback(status, body);
         };
-
         try {
             AndroidJS.httpReq(JSON.stringify({
-                url: base + path,
-                method: 'GET',
-                timeout: 5000
+                url: base + path, method: 'GET', timeout: 5000
             }), id);
         } catch (_) {
             clearTimeout(timer);
@@ -98,87 +69,51 @@
 
     function start() {
         if (Date.now() - lastStart < 10000) return;
-
         lastStart = Date.now();
-
-        try {
-            AndroidJS.openBrowser(START);
-        } catch (_) {}
+        try { AndroidJS.openBrowser(START); } catch (_) {}
     }
 
     function compatible(body) {
         body = body.trim();
-
         return body === 'TSConnect/' + ID + ';protocol=1' ||
             /^TSConnect\/1\.0\.[0-4]$/.test(body);
     }
 
     function heartbeat() {
-        if (identified && !document.hidden) {
-            control('/heartbeat');
-        }
+        if (identified && !document.hidden) control('/heartbeat');
     }
 
     function check() {
         if (busy || document.hidden) return;
-
         busy = true;
-
         control('/identity', function (status, body) {
             identified = status === 'complite' && compatible(body);
-
             if (identified) {
                 known = true;
                 attempted = false;
                 missing = false;
-
                 heartbeat();
             }
-
             request(SERVER, '/echo', function (result, echo) {
                 busy = false;
-
-                var ok = result === 'complite' &&
-                    !!echo.trim() &&
-                    !(echo.trim().charAt(0) === '{' &&
-                      echo.indexOf('"message"') >= 0);
-
+                var ok = result === 'complite' && !!echo.trim() &&
+                    !(echo.trim().charAt(0) === '{' && echo.indexOf('"message"') >= 0);
                 if (identified && ok) {
-                    if (state !== true) {
-                        notice(
-                            'TorrServer запущен!',
-                            '#2e7d32'
-                        );
-                    }
-
+                    if (state !== true) notice('TorrServer запущен!', '#2e7d32');
                     state = true;
                     return;
                 }
-
                 if (known) {
-                    if (state !== false) {
-                        notice(
-                            'TorrServer не доступен, выполняю повторный запуск...',
-                            '#b71c1c'
-                        );
-                    }
-
+                    if (state !== false) notice('TorrServer не доступен, выполняю повторный запуск...', '#b71c1c');
                     state = false;
                     start();
-
                 } else if (!attempted) {
                     attempted = true;
                     start();
-
                     setTimeout(check, 2500);
-
                 } else if (!missing) {
                     missing = true;
-
-                    notice(
-                        'TSConnect не установлен или недоступен',
-                        '#b71c1c'
-                    );
+                    notice('TSConnect не установлен или недоступен', '#b71c1c');
                 }
             });
         });
@@ -186,86 +121,45 @@
 
     function init() {
         if (window[FLAG]) return;
-
         window[FLAG] = true;
-
         var android = Lampa.Android;
-
         if (android && typeof android.openPlayer === 'function') {
             var original = android.openPlayer;
-
             android.openPlayer = function () {
-                var self = this;
-                var args = arguments;
-
-                if (!identified) {
-                    return original.apply(self, args);
-                }
-
-                control('/player/begin', function () {
-                    original.apply(self, args);
-                });
+                var self = this, args = arguments;
+                if (!identified) return original.apply(self, args);
+                control('/player/begin', function () { original.apply(self, args); });
             };
         }
-
         try {
             Lampa.SettingsApi.addComponent({
-                component: 'torrserve_tsc',
-                name: 'TSConnect',
+                component: 'torrserve_tsc', name: 'TSConnect',
                 icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>'
             });
-
             Lampa.SettingsApi.addParam({
                 component: 'torrserve_tsc',
-                param: {
-                    name: 'tsc_info',
-                    type: 'static',
-                    default: true
-                },
-                field: {
-                    name: 'TSConnect ' + VERSION,
-                    description: 'Автозапуск/остановка и контроль состояния TorrServe.'
-                }
+                param: {name: 'tsc_info', type: 'static', default: true},
+                field: {name: 'TSConnect ' + VERSION,
+                    description: 'Автозапуск/остановка и контроль состояния TorrServe.'}
             });
         } catch (_) {}
-
         check();
-
         setInterval(check, 10000);
         setInterval(heartbeat, 10000);
-
         document.addEventListener('visibilitychange', function () {
-            if (!document.hidden) {
-                attempted = false;
-                check();
-            }
+            if (!document.hidden) { attempted = false; check(); }
         });
-
         window.addEventListener('focus', check);
     }
 
-    if (window.appready && window.Lampa) {
-        init();
-
-    } else if (window.Lampa &&
-               Lampa.Listener &&
-               Lampa.Listener.follow) {
-
-        Lampa.Listener.follow('app', function (e) {
-            if (e && e.type === 'ready') init();
-        });
-
-    } else {
+    if (window.appready && window.Lampa) init();
+    else if (window.Lampa && Lampa.Listener && Lampa.Listener.follow)
+        Lampa.Listener.follow('app', function (e) { if (e && e.type === 'ready') init(); });
+    else {
         var attempts = 0;
-
         var timer = setInterval(function () {
-            if (window.appready && window.Lampa) {
-                clearInterval(timer);
-                init();
-
-            } else if (++attempts >= 40) {
-                clearInterval(timer);
-            }
+            if (window.appready && window.Lampa) { clearInterval(timer); init(); }
+            else if (++attempts >= 40) clearInterval(timer);
         }, 250);
     }
 })();
