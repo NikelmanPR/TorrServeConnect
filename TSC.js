@@ -1,6 +1,6 @@
 (function () {
     'use strict';
-    var VERSION = '1.1.2';
+    var VERSION = '1.1.3';
     var FLAG = '__TSC_UNIVERSAL_LOADED__';
     var ID = 'ru.yourok.torrserve';
     var CONTROL = 'http://127.0.0.1:17866';
