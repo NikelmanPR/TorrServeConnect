@@ -1,6 +1,7 @@
 (function () {
     'use strict';
-    var VERSION = '1.1.4';
+    var VERSION = '1.1.5';
+    var RELEASES = 'https://github.com/NikelmanPR/TorrServeConnect/releases';
     var FLAG = '__TSC_UNIVERSAL_LOADED__';
     var ID = 'ru.yourok.torrserve';
     var CONTROL = 'http://127.0.0.1:17866';
@@ -125,6 +126,18 @@
         });
     }
 
+    function openReleases() {
+        try {
+            if (window.AndroidJS && typeof AndroidJS.openBrowser === 'function') {
+                AndroidJS.openBrowser(RELEASES);
+            } else {
+                window.open(RELEASES, '_blank');
+            }
+        } catch (_) {
+            Lampa.Noty.show(RELEASES);
+        }
+    }
+
     function init() {
         if (window[FLAG]) return;
         window[FLAG] = true;
@@ -150,6 +163,13 @@
                 param: {name: 'tsc_info', type: 'static', default: true},
                 field: {name: 'TSConnect ' + VERSION,
                     description: 'Автозапуск/остановка и контроль состояния TorrServe.'}
+            });
+            Lampa.SettingsApi.addParam({
+                component: 'torrserve_tsc',
+                param: {name: 'tsc_download', type: 'button'},
+                field: {name: 'Скачать TSConnect (APK)',
+                    description: 'Все версии приложения на GitHub Releases'},
+                onChange: openReleases
             });
         } catch (_) {}
         check();
