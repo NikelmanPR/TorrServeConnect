@@ -182,7 +182,7 @@
             Lampa.SettingsApi.addParam({
                 component: 'torrserve_tsc',
                 param: {name: 'tsc_download', type: 'button'},
-                field: {name: '⬇ Скачать TSConnect.apk',
+                field: {name: '📥 Скачать TSConnect.apk',
                     description: 'Все версии приложения на GitHub Releases'},
                 onChange: openReleases
             });
