@@ -1,6 +1,6 @@
 (function () {
     'use strict';
-    var VERSION = '1.1.5';
+    var VERSION = '1.2.0';
     var RELEASES = 'https://github.com/NikelmanPR/TorrServeConnect/releases';
     var FLAG = '__TSC_UNIVERSAL_LOADED__';
     var ID = 'ru.yourok.torrserve';
@@ -111,7 +111,7 @@
                     return;
                 }
                 if (known) {
-                    if (state !== false) notice('TorrServer не доступен, выполняю повторный запуск...', '#b71c1c');
+                    if (state !== false) notice('Torr Server не доступен, пробую перезапустить...', '#b71c1c');
                     state = false;
                     start();
                 } else if (!attempted) {
@@ -156,7 +156,7 @@
         try {
             Lampa.SettingsApi.addComponent({
                 component: 'torrserve_tsc', name: 'TSConnect',
-                icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>' 
+                icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>'
             });
             Lampa.SettingsApi.addParam({
                 component: 'torrserve_tsc',
@@ -167,7 +167,7 @@
             Lampa.SettingsApi.addParam({
                 component: 'torrserve_tsc',
                 param: {name: 'tsc_download', type: 'button'},
-                field: {name: 'Скачать TSConnect (APK)',
+                field: {name: '⬇ Скачать TSConnect.apk',
                     description: 'Все версии приложения на GitHub Releases'},
                 onChange: openReleases
             });
