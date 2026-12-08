@@ -162,13 +162,9 @@
                 component: 'torrserve_tsc',
                 param: {name: 'tsc_info', type: 'static', default: true},
                 field: {name: 'TSConnect ' + VERSION,
-                    description: 'Автозапуск/остановка и контроль состояния Torr Server'}
-            });
-            Lampa.SettingsApi.addParam({
-                component: 'torrserve_tsc',
-                param: {name: 'tsc_instruction', type: 'static', default: true},
-                field: {name: 'Инструкция:',
-                    description: '1. Установка и настройка TSConnect:<br>' +
+                    description: 'Автозапуск/остановка и контроль состояния Torr Server.<br><br>' +
+                        '<h3>Инструкция:</h3><br><br>' +
+                        '1. Установка и настройка TSConnect:<br>' +
                         '1.1 Скачиваем и устанавливаем TSConnect по ссылке ниже;<br>' +
                         '1.2 Выдаем все необходимые разрешения TSConnect;<br>' +
                         '1.3 В TSConnect ➝ Обновление сервера ➝  Жмем: УСТАНОВИТЬ / ОБНОВИТЬ СЕРВЕР;<br>' +
@@ -180,6 +176,7 @@
                         'ПЫ.СЫЫ.: Проверяем в настройках TSConnect ➝ Автоматическая остановка: Да ⬇ Задержка остановки (сек.): 30 сек. ⬇ Останавливать при сворачивании Lampa: Да/Нет(по желанию).<br>'
                        }
             });
+            
             Lampa.SettingsApi.addParam({
                 component: 'torrserve_tsc',
                 param: {name: 'tsc_download', type: 'button'},
