@@ -163,7 +163,7 @@
                 param: {name: 'tsc_info', type: 'static', default: true},
                 field: {name: 'TSConnect ' + VERSION,
                     description: 'Автозапуск/остановка и контроль состояния Torr Server с обратной связью Lampa.<br><br>' +
-                        '<h3>Инструкция:</h3><br><br>' +
+                        '<h3>Инструкция:</h3><br>' +
                         '1. Установка и настройка TSConnect:<br>' +
                         '1.1 Скачиваем и устанавливаем TSConnect по ссылке ниже;<br>' +
                         '1.2 Выдаем все необходимые разрешения TSConnect;<br>' +
