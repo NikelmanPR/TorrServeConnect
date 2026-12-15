@@ -2,6 +2,7 @@
     'use strict';
     var VERSION = '1.2.2';
     var RELEASES = 'https://github.com/NikelmanPR/TorrServeConnect/releases';
+    var DOWNLOAD = 'https://github.com/NikelmanPR/TorrServeConnect/releases/latest/download/TSConnect.apk';
     var FLAG = '__TSC_UNIVERSAL_LOADED__';
     var ID = 'ru.yourok.torrserve';
     var CONTROL = 'http://127.0.0.1:17866';
@@ -176,16 +177,21 @@
         });
     }
 
-    function openReleases() {
+    function openUrl(url) {
         try {
             if (window.AndroidJS && typeof AndroidJS.openBrowser === 'function') {
-                AndroidJS.openBrowser(RELEASES);
-            } else {
-                window.open(RELEASES, '_blank');
+                if (AndroidJS.openBrowser(url) !== false) return;
             }
-        } catch (_) {
-            Lampa.Noty.show(RELEASES);
-        }
+        } catch (_) {}
+        window.open(url, '_blank');
+    }
+
+    function openDownload() {
+        openUrl(DOWNLOAD);
+    }
+
+    function openReleases() {
+        openUrl(RELEASES);
     }
 
     function init() {
@@ -230,8 +236,16 @@
             Lampa.SettingsApi.addParam({
                 component: 'torrserve_tsc',
                 param: {name: 'tsc_download', type: 'button'},
-                field: {name: '📥 Скачать TSConnect.apk ↗',
-                    description: 'Все версии приложения на GitHub Releases'},
+                field: {name: '⬇ Скачать TSConnect.apk',
+                    description: 'Прямая загрузка актуальной стабильной версии приложения'},
+                onChange: openDownload
+            });
+
+            Lampa.SettingsApi.addParam({
+                component: 'torrserve_tsc',
+                param: {name: 'tsc_releases', type: 'button'},
+                field: {name: '↗ Все версии TSConnect на GitHub',
+                    description: 'История версий, изменения и исходные файлы проекта'},
                 onChange: openReleases
             });
         } catch (_) {}
