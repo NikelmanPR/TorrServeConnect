@@ -1,6 +1,6 @@
 (function () {
     'use strict';
-    var VERSION = '1.2.0';
+    var VERSION = '1.2.2';
     var RELEASES = 'https://github.com/NikelmanPR/TorrServeConnect/releases';
     var FLAG = '__TSC_UNIVERSAL_LOADED__';
     var ID = 'ru.yourok.torrserve';
@@ -90,6 +90,54 @@
         control('/player/end');
     }
 
+    var rutorBusy = false, rutorEpoch = 0;
+    var rutorNotice = null, rutorFailed = false;
+
+    function resetRutorStatus() {
+        rutorEpoch++;
+        rutorBusy = false;
+        rutorNotice = null;
+        rutorFailed = false;
+    }
+
+    function checkRutor() {
+        if (rutorBusy || document.hidden || !identified || state !== true) return;
+        rutorBusy = true;
+        var epoch = rutorEpoch;
+        request(SERVER, '/rutor/status', function (result, body) {
+            if (epoch !== rutorEpoch) return;
+            rutorBusy = false;
+            if (result !== 'complite' || !identified || state !== true || document.hidden) return;
+            var status;
+            try { status = JSON.parse(body); } catch (_) { return; }
+            // Older kernels do not expose this API. Leave normal operation unchanged.
+            if (!status || typeof status.ready !== 'boolean' ||
+                typeof status.count !== 'number') return;
+            if (['disabled','loading','downloading','indexing','ready','error'].indexOf(status.phase) < 0) return;
+            if (status.phase === 'disabled') {
+                rutorNotice = null;
+                rutorFailed = false;
+                return;
+            }
+            if (status.ready) {
+                if (rutorNotice !== 'ready') {
+                    notice('Поисковая база RuTor готова!', '#2e7d32');
+                    rutorNotice = 'ready';
+                    rutorFailed = false;
+                }
+                return;
+            }
+            if (status.phase === 'error') {
+                if (!rutorFailed) notice('Ошибка загрузки базы RuTor. Повторная попытка...', '#b71c1c');
+                rutorFailed = true;
+                rutorNotice = 'error';
+            } else if (rutorNotice === null || rutorNotice === 'ready') {
+                notice('Выполняется подготовка поисковой базы RuTor...', '#ef6c00');
+                rutorNotice = 'preparing';
+            }
+        });
+    }
+
     function check() {
         if (busy || document.hidden) return;
         busy = true;
@@ -108,8 +156,10 @@
                 if (identified && ok) {
                     if (state !== true) notice('TorrServer запущен!', '#2e7d32');
                     state = true;
+                    checkRutor();
                     return;
                 }
+                if (state === true) resetRutorStatus();
                 if (known) {
                     if (state !== false) notice('Torr Server не доступен, пробую перезапустить...', '#b71c1c');
                     state = false;
@@ -168,7 +218,7 @@
                         '1.1 Скачиваем и устанавливаем TSConnect по ссылке ниже;<br>' +
                         '1.2 Выдаем все необходимые разрешения TSConnect;<br>' +
                         '1.3 В TSConnect ➝ Обновление сервера ➝  Жмем: УСТАНОВИТЬ / ОБНОВИТЬ СЕРВЕР;<br>' +
-                        '1.4 Переходим в Настройки ➝ Включить поиск торрентов RuTor: Да.<br>' +
+                        '1.4 Проверяем в Настройки ➝ Включить поиск торрентов RuTor: Да (при новой установке TSConnect 1.2.1 и выше с модифицированным ядром включено по умолчанию).<br>' +
                         '2. Подключение и настройка TorrServer в Lampa:<br>' +
                         '2.1 Настройки ➝ TorrServer ➝ Встроенный клиент: Да ⬇ Использовать ссылку: Основную ⬇ Основная ссылка: http://127.0.0.1:8090 ⬇ Дополнительная ссылка: http://127.0.0.1:17866;<br>' +
                         '2.2 Настройки ➝ Парсер ➝ Использовать парсер: Да ⬇ Тип парсера для торрентов: TorrServer ⬇ Использовать ссылку: Обе ⬇ Тип поиска: Rutor ⬇ Парсер в поиске: Да;<br>' +
