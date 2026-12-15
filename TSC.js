@@ -93,10 +93,35 @@
 
     var rutorBusy = false, rutorEpoch = 0;
     var rutorNotice = null, rutorFailed = false;
+    var startupNoticePending = false, startupNoticeTimer = null;
+
+    function finishStartupNotice(message, color) {
+        if (!startupNoticePending) return false;
+        if (startupNoticeTimer) clearTimeout(startupNoticeTimer);
+        startupNoticeTimer = null;
+        startupNoticePending = false;
+        notice(message, color);
+        return true;
+    }
+
+    function beginStartupNotice() {
+        startupNoticePending = true;
+        if (startupNoticeTimer) clearTimeout(startupNoticeTimer);
+        startupNoticeTimer = setTimeout(function () {
+            startupNoticeTimer = null;
+            if (!startupNoticePending || state !== true || document.hidden) return;
+            if (finishStartupNotice('TorrServer запущен!', '#2e7d32') && rutorNotice === null) {
+                rutorNotice = 'preparing';
+            }
+        }, 1800);
+    }
 
     function resetRutorStatus() {
         rutorEpoch++;
         rutorBusy = false;
+        if (startupNoticeTimer) clearTimeout(startupNoticeTimer);
+        startupNoticeTimer = null;
+        startupNoticePending = false;
         rutorNotice = null;
         rutorFailed = false;
     }
@@ -108,30 +133,58 @@
         request(SERVER, '/rutor/status', function (result, body) {
             if (epoch !== rutorEpoch) return;
             rutorBusy = false;
-            if (result !== 'complite' || !identified || state !== true || document.hidden) return;
+            if (result !== 'complite' || !identified || state !== true || document.hidden) {
+                if (state === true && !document.hidden && startupNoticePending) {
+                    finishStartupNotice('TorrServer запущен!', '#2e7d32');
+                    if (rutorNotice === null) rutorNotice = 'preparing';
+                }
+                return;
+            }
             var status;
-            try { status = JSON.parse(body); } catch (_) { return; }
+            try { status = JSON.parse(body); } catch (_) {
+                if (startupNoticePending) {
+                    finishStartupNotice('TorrServer запущен!', '#2e7d32');
+                    if (rutorNotice === null) rutorNotice = 'preparing';
+                }
+                return;
+            }
             // Older kernels do not expose this API. Leave normal operation unchanged.
             if (!status || typeof status.ready !== 'boolean' ||
-                typeof status.count !== 'number') return;
-            if (['disabled','loading','downloading','indexing','ready','error'].indexOf(status.phase) < 0) return;
+                typeof status.count !== 'number' ||
+                ['disabled','loading','downloading','indexing','ready','error'].indexOf(status.phase) < 0) {
+                if (startupNoticePending) {
+                    finishStartupNotice('TorrServer запущен!', '#2e7d32');
+                    if (rutorNotice === null) rutorNotice = 'preparing';
+                }
+                return;
+            }
             if (status.phase === 'disabled') {
+                if (startupNoticePending) finishStartupNotice('TorrServer запущен!', '#2e7d32');
                 rutorNotice = null;
                 rutorFailed = false;
                 return;
             }
             if (status.ready) {
-                if (rutorNotice !== 'ready') {
+                if (startupNoticePending) {
+                    finishStartupNotice('TorrServer запущен! Поисковая база RuTor готова!', '#2e7d32');
+                } else if (rutorNotice !== 'ready') {
                     notice('Поисковая база RuTor готова!', '#2e7d32');
-                    rutorNotice = 'ready';
-                    rutorFailed = false;
                 }
+                rutorNotice = 'ready';
+                rutorFailed = false;
                 return;
             }
             if (status.phase === 'error') {
-                if (!rutorFailed) notice('Ошибка загрузки базы RuTor. Повторная попытка...', '#b71c1c');
+                if (startupNoticePending) {
+                    finishStartupNotice('TorrServer запущен, но ошибка загрузки базы RuTor. Повторная попытка...', '#b71c1c');
+                } else if (!rutorFailed) {
+                    notice('Ошибка загрузки базы RuTor. Повторная попытка...', '#b71c1c');
+                }
                 rutorFailed = true;
                 rutorNotice = 'error';
+            } else if (startupNoticePending) {
+                finishStartupNotice('TorrServer запущен!', '#2e7d32');
+                rutorNotice = 'preparing';
             } else if (rutorNotice === null || rutorNotice === 'ready') {
                 notice('Выполняется подготовка поисковой базы RuTor...', '#ef6c00');
                 rutorNotice = 'preparing';
@@ -155,7 +208,7 @@
                 var ok = result === 'complite' && !!echo.trim() &&
                     !(echo.trim().charAt(0) === '{' && echo.indexOf('"message"') >= 0);
                 if (identified && ok) {
-                    if (state !== true) notice('TorrServer запущен!', '#2e7d32');
+                    if (state !== true) beginStartupNotice();
                     state = true;
                     checkRutor();
                     return;
